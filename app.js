@@ -264,17 +264,21 @@ async function identifyMorphs() {
             result = await callViaRestAPI(imageBlob);
         }
 
+        // Jika result kosong, tampilkan state kosong
+        if (!result || Object.keys(result).length === 0) {
+            showState('empty');
+            showToast('ℹ️', 'Tidak ada morph yang terdeteksi pada gambar ini');
+            return;
+        }
+
         displayResults(result);
         showState('results');
         showToast('✅', 'Identifikasi berhasil!');
 
     } catch (error) {
         console.error('Identification error:', error);
-
-        // Fallback ke demo results
-        displayDemoResults();
-        showState('results');
-        showToast('ℹ️', 'Menampilkan hasil demo (API mungkin tidak tersedia)');
+        showState('empty');
+        showToast('⚠️', `Gagal mengidentifikasi: ${error.message || 'API tidak tersedia'}`);
     } finally {
         identifyBtn.disabled = false;
     }
@@ -787,6 +791,12 @@ function showState(state) {
 // ============================================================
 
 function displayResults(predictions) {
+    // Guard: jika predictions kosong, tampilkan state kosong
+    if (!predictions || Object.keys(predictions).length === 0) {
+        showState('empty');
+        return;
+    }
+
     const sorted = Object.entries(predictions)
         .sort(([, a], [, b]) => b - a);
 
