@@ -47,6 +47,7 @@
             </div>
             <div class="nav-links">
                 <a href="#identifier" class="nav-link active">Identifier</a>
+                <a href="#clutch" class="nav-link">Clutch Screening</a>
                 <a href="#morphs" class="nav-link">Daftar Morph</a>
                 <a href="#about" class="nav-link">Tentang</a>
             </div>
@@ -72,8 +73,10 @@
                 <span class="title-line gradient-text">Morph Identifier</span>
             </h1>
             <p class="hero-subtitle">
-                Upload foto ball python Anda, dan AI kami akan menganalisis gambar untuk mengenali 
-                <strong>morph warna dan pola</strong> ular Anda secara akurat.
+                Upload foto ball python Anda, dan AI kami akan menganalisis gambar untuk mengenali
+                <strong>morph warna dan pola</strong> ular Anda secara akurat — dengan filter genetik
+                <strong>Sire &amp; Dam</strong>, dukungan foto <strong>multi-angle</strong>, dan
+                <strong>Clutch Screening</strong> untuk 2–10 hatchling sekaligus.
             </p>
         </header>
 
@@ -152,6 +155,89 @@
                         </div>
                     </div>
 
+                    <!-- Extra Angles Accordion (multi-view v4.1) -->
+                    <div class="acc is-collapsed" id="extra-angles-acc">
+                        <button type="button" class="acc-header" aria-expanded="false" aria-controls="extra-angles-body">
+                            <div class="acc-title">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                                <span>Foto Tambahan (Opsional)</span>
+                            </div>
+                            <svg class="toggle-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                        <div class="acc-body" id="extra-angles-body">
+                            <p class="acc-hint">Tambahkan sudut pandang lain agar akurasi lebih tinggi — foto di-pool oleh MultiViewPooler v4.1.</p>
+
+                            <div class="angle-group">
+                                <div class="angle-group-head">
+                                    <span class="angle-label">Dorsal / badan ekstra</span>
+                                    <span class="angle-count" id="count-extra"></span>
+                                </div>
+                                <input type="file" id="input-extra-files" accept="image/*" multiple hidden>
+                                <button type="button" class="angle-add-btn" id="add-extra-btn">+ Tambah foto</button>
+                                <div class="thumb-strip" id="strip-extra"></div>
+                            </div>
+
+                            <div class="angle-group">
+                                <div class="angle-group-head">
+                                    <span class="angle-label">Perut / ventral</span>
+                                    <span class="angle-count" id="count-belly"></span>
+                                </div>
+                                <input type="file" id="input-belly-files" accept="image/*" multiple hidden>
+                                <button type="button" class="angle-add-btn" id="add-belly-btn">+ Tambah foto</button>
+                                <div class="thumb-strip" id="strip-belly"></div>
+                                <p class="angle-hint">Membantu YB / Gravel / Asphalt / Specter / Fire</p>
+                            </div>
+
+                            <div class="angle-group">
+                                <div class="angle-group-head">
+                                    <span class="angle-label">Kepala / headstamp</span>
+                                    <span class="angle-count" id="count-head"></span>
+                                </div>
+                                <input type="file" id="input-head-files" accept="image/*" multiple hidden>
+                                <button type="button" class="angle-add-btn" id="add-head-btn">+ Tambah foto</button>
+                                <div class="thumb-strip" id="strip-head"></div>
+                                <p class="angle-hint">Membantu Clown / Spotnose / Blade / Orange Dream</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Parents Accordion (Sire & Dam Mendelian filter) -->
+                    <div class="acc is-collapsed" id="parents-acc">
+                        <button type="button" class="acc-header" aria-expanded="false" aria-controls="parents-body">
+                            <div class="acc-title">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18"/><path d="M5 8c0 4 3 5 7 5s7-1 7-5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/></svg>
+                                <span>Morph Orang Tua — Sire &amp; Dam (Opsional)</span>
+                            </div>
+                            <svg class="toggle-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                        <div class="acc-body" id="parents-body">
+                            <p class="acc-hint">Isi pairing induk yang dikonfirmasi untuk mengeliminasi morph yang mustahil secara genetik dan meningkatkan akurasi pada morph subtle / allelic-twin (Butter/Lesser, Fire/Vanilla, YB/Gravel/Asphalt/Specter, dll). Kosongkan jika Normal / wild-type.</p>
+                            <div class="parent-grid">
+                                <div class="parent-col" id="sel-s-v"></div>
+                                <div class="parent-col" id="sel-d-v"></div>
+                            </div>
+                            <div class="parent-grid">
+                                <div class="parent-col" id="sel-s-h"></div>
+                                <div class="parent-col" id="sel-d-h"></div>
+                            </div>
+
+                            <!-- Supers sub-accordion -->
+                            <div class="acc is-collapsed acc-nested" id="supers-acc">
+                                <button type="button" class="acc-header" aria-expanded="false" aria-controls="supers-body">
+                                    <div class="acc-title"><span>Lanjutan: Gen Super (Homozygous) Orang Tua</span></div>
+                                    <svg class="toggle-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <div class="acc-body" id="supers-body">
+                                    <p class="acc-hint">Gen incomplete-dominant homozygous yang diwariskan ke 100% keturunan (contoh: Ivory = Super Yellow Belly).</p>
+                                    <div class="parent-grid">
+                                        <div class="parent-col" id="sel-s-s"></div>
+                                        <div class="parent-col" id="sel-d-s"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Identify Button -->
                     <button class="identify-btn" id="identify-btn" disabled>
                         <div class="btn-glow"></div>
@@ -202,6 +288,7 @@
                         </div>
                         <p class="empty-title">Belum Ada Hasil</p>
                         <p class="empty-text">Upload gambar ball python dan klik "Identifikasi Morph" untuk melihat prediksi AI.</p>
+                        <div class="results-empty-note" id="results-empty-note" style="display:none;"></div>
                     </div>
 
                     <!-- Loading State -->
@@ -227,18 +314,141 @@
                         <div class="results-list" id="results-list">
                             <!-- Result cards will be injected -->
                         </div>
+
+                        <!-- Detail Analisis (markdown dari API: breakdown Mendelian, catatan TTA, dll) -->
+                        <div class="results-details" id="results-details" style="display:none;">
+                            <button type="button" class="details-toggle" id="details-toggle" aria-expanded="true">
+                                <span>Detail Analisis &amp; Filter Genetik</span>
+                                <svg class="toggle-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </button>
+                            <div class="results-details-body md-body" id="results-details-body">
+                                <!-- Markdown will be injected -->
+                            </div>
+                        </div>
                     </div>
                 </section>
             </div>
         </main>
 
+        <!-- Clutch Screening Section (2–10 Hatchlings) -->
+        <section class="clutch-section" id="clutch">
+            <div class="section-header">
+                <h2 class="section-title">
+                    <span class="gradient-text">Clutch Screening</span> — 2–10 Hatchling
+                </h2>
+                <p class="section-subtitle">
+                    Upload foto seluruh hatchling dari satu clutch. AI membandingkan saudara-saudara dalam satu clutch
+                    (Cross-Sibling Transformer) untuk mengeliminasi efek pencahayaan/background yang sama, lalu me-ranking
+                    kandidat gen ekstra agar kamu tahu shed mana yang prioritas dikirim ke lab sequencing.
+                </p>
+            </div>
+
+            <div class="panel clutch-panel">
+                <div class="clutch-grid">
+                    <!-- Left: Input -->
+                    <div class="clutch-input-col">
+                        <div class="clutch-zone" id="clutch-zone">
+                            <input type="file" id="clutch-files-input" accept="image/*" multiple hidden>
+                            <div class="clutch-zone-content">
+                                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                                <p class="clutch-zone-text">Drag &amp; drop atau klik untuk upload foto hatchling</p>
+                                <p class="clutch-zone-sub" id="clutch-count">0/10 foto (minimal 2)</p>
+                            </div>
+                        </div>
+                        <button type="button" class="angle-add-btn clutch-add-btn" id="clutch-add-btn">+ Tambah foto hatchling</button>
+                        <div class="clutch-thumbs" id="clutch-thumbs"></div>
+
+                        <div class="parents-clutch-wrap">
+                            <p class="acc-hint" style="margin-bottom: var(--space-sm);">Morph orang tua (opsional, tapi sangat meningkatkan akurasi screening +10–12 poin):</p>
+                            <div class="parent-grid">
+                                <div class="parent-col" id="sel-c-sv"></div>
+                                <div class="parent-col" id="sel-c-dv"></div>
+                            </div>
+                            <div class="parent-grid">
+                                <div class="parent-col" id="sel-c-sh"></div>
+                                <div class="parent-col" id="sel-c-dh"></div>
+                            </div>
+                            <div class="acc is-collapsed acc-nested" id="supers-clutch-acc">
+                                <button type="button" class="acc-header" aria-expanded="false">
+                                    <div class="acc-title"><span>Lanjutan: Gen Super (Homozygous)</span></div>
+                                    <svg class="toggle-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <div class="acc-body">
+                                    <div class="parent-grid">
+                                        <div class="parent-col" id="sel-c-ss"></div>
+                                        <div class="parent-col" id="sel-c-ds"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button class="identify-btn clutch-screen-btn" id="clutch-screen-btn" disabled>
+                            <div class="btn-glow"></div>
+                            <svg class="btn-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                            <span class="btn-text">Screen Clutch — Prioritas Lab</span>
+                            <div class="btn-shimmer"></div>
+                        </button>
+                    </div>
+
+                    <!-- Right: Results -->
+                    <div class="clutch-results-col">
+                        <div class="results-empty" id="clutch-results-empty">
+                            <div class="empty-illustration">
+                                <svg viewBox="0 0 120 120" fill="none">
+                                    <circle cx="60" cy="60" r="50" stroke="#1e293b" stroke-width="2" stroke-dasharray="6 6"/>
+                                    <ellipse cx="45" cy="62" rx="14" ry="18" stroke="#334155" stroke-width="2.5"/>
+                                    <ellipse cx="75" cy="62" rx="14" ry="18" stroke="#334155" stroke-width="2.5"/>
+                                    <circle cx="45" cy="50" r="2" fill="#475569"/>
+                                    <circle cx="75" cy="50" r="2" fill="#475569"/>
+                                </svg>
+                            </div>
+                            <p class="empty-title">Belum Ada Hasil Screening</p>
+                            <p class="empty-text">Upload minimal 2 foto hatchling dari clutch yang sama untuk memulai screening.</p>
+                            <div class="results-empty-note" id="clutch-empty-note" style="display:none;"></div>
+                        </div>
+
+                        <div class="results-loading" id="clutch-results-loading" style="display:none;">
+                            <div class="loading-snake">
+                                <div class="snake-body">
+                                    <div class="segment"></div>
+                                    <div class="segment"></div>
+                                    <div class="segment"></div>
+                                    <div class="segment"></div>
+                                    <div class="segment"></div>
+                                </div>
+                            </div>
+                            <p class="loading-text">Men-screen seluruh clutch<span class="loading-dots"><span>.</span><span>.</span><span>.</span></span></p>
+                            <p class="loading-subtext">AI membandingkan saudara dalam satu clutch</p>
+                        </div>
+
+                        <div class="clutch-results-display" id="clutch-results-display" style="display:none;">
+                            <div class="md-body clutch-verdict" id="clutch-verdict-md"></div>
+                            <div class="clutch-gallery" id="clutch-gallery"></div>
+                            <div class="table-block">
+                                <h4 class="table-title">Per-Hatchling Triage Breakdown</h4>
+                                <div class="table-scroll">
+                                    <table class="data-table" id="clutch-babies-table"></table>
+                                </div>
+                            </div>
+                            <div class="table-block">
+                                <h4 class="table-title">Per-Gene Clutch Summary</h4>
+                                <div class="table-scroll">
+                                    <table class="data-table" id="clutch-genes-table"></table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Morph List Section -->
         <section class="morph-catalog" id="morphs">
             <div class="section-header">
                 <h2 class="section-title">
-                    <span class="gradient-text">37 Morph</span> yang Dapat Dikenali
+                    <span class="gradient-text" id="morph-count-num">60 Morph</span> yang Dapat Dikenali
                 </h2>
-                <p class="section-subtitle">Model AI kami telah dilatih untuk mengenali morph-morph ball python berikut</p>
+                <p class="section-subtitle">Model AI v4.1 telah dilatih untuk mengenali morph-morph ball python berikut</p>
             </div>
             <div class="morph-grid" id="morph-grid">
                 <!-- Morph tags will be injected by JS -->
@@ -255,18 +465,18 @@
                             <defs><linearGradient id="aboutGrad1" x1="2" y1="2" x2="22" y2="22"><stop stop-color="#d4a84b"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
                         </svg>
                     </div>
-                    <h3>Deep Learning</h3>
-                    <p>Menggunakan model EfficientNet V2-L yang dilatih khusus dengan ribuan gambar ball python.</p>
+                    <h3>Deep Learning v4.1</h3>
+                    <p>Menggunakan model ConvNeXt-Large Top-60 dengan Cross-Sibling Transformer, dilatih khusus dengan ribuan gambar ball python.</p>
                 </div>
                 <div class="about-card">
                     <div class="about-card-icon">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#aboutGrad2)" stroke-width="2" stroke-linecap="round">
-                            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+                            <path d="M12 3v18"/><path d="M5 8c0 4 3 5 7 5s7-1 7-5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/>
                             <defs><linearGradient id="aboutGrad2" x1="2" y1="3" x2="22" y2="21"><stop stop-color="#34d399"/><stop offset="1" stop-color="#059669"/></linearGradient></defs>
                         </svg>
                     </div>
-                    <h3>Multi-Label</h3>
-                    <p>Mampu mendeteksi beberapa morph sekaligus, karena ball python sering memiliki kombinasi morph.</p>
+                    <h3>Filter Genetik Mendelian</h3>
+                    <p>Masukkan morph Sire &amp; Dam untuk mengeliminasi morph yang mustahil secara genetik dan kalibrasi Bayesian otomatis.</p>
                 </div>
                 <div class="about-card">
                     <div class="about-card-icon">
@@ -275,8 +485,8 @@
                             <defs><linearGradient id="aboutGrad3" x1="2" y1="2" x2="22" y2="22"><stop stop-color="#a78bfa"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs>
                         </svg>
                     </div>
-                    <h3>Cepat & Akurat</h3>
-                    <p>Hasil identifikasi muncul dalam hitungan detik dengan threshold per-class yang dioptimalkan.</p>
+                    <h3>Cepat & Terkalibrasi</h3>
+                    <p>Probabilitas Platt-calibrated dengan threshold per-class yang dioptimalkan — hasil dalam hitungan detik.</p>
                 </div>
             </div>
         </section>
@@ -285,7 +495,7 @@
         <footer class="footer">
             <div class="footer-content">
                 <p>🐍 Ball Python Morph Identifier &mdash; Powered by AI</p>
-                <p class="footer-sub">Model: EfficientNet V2-L &bull; Backend: <a href="https://huggingface.co/spaces/samfhy/ball-python-morph-identifier" target="_blank" rel="noopener">HuggingFace Spaces</a></p>
+                <p class="footer-sub">Model: v4.1 Top-60 ConvNeXt-Large &bull; Backend: <a href="https://huggingface.co/spaces/samfhy/ball-python-morph-identifier" target="_blank" rel="noopener">HuggingFace Spaces</a></p>
                 <p class="footer-disclaimer">⚠️ Ini hanya alat bantu identifikasi. Hasil prediksi tidak selalu akurat dan tidak dapat menggantikan penilaian ahli.</p>
             </div>
         </footer>
@@ -351,8 +561,7 @@
         </div>
     </div>
 
-    <!-- Gradio Client SDK from CDN -->
-    <script type="module" src="https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js"></script>
+    <!-- App Logic (Gradio client & marked dimuat dinamis dari CDN oleh app.js) -->
     <script type="module" src="app.js"></script>
 </body>
 </html>

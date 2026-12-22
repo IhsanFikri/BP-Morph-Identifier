@@ -1,12 +1,18 @@
 /* ============================================================
    Ball Python Morph Identifier — Application Logic
    Menggunakan @gradio/client untuk koneksi ke HuggingFace Space
+
+   Sinkron dengan Space v4.1 (samfhy/ball-python-morph-identifier):
+     - Endpoint `/predict_single`  (fn_index 1) → [Label, Markdown]
+     - Endpoint `/predict_clutch`  (fn_index 2) → [Markdown, Gallery, Dataframe, Dataframe]
+     - 60 morph label + filter genetik Sire/Dam (Mendelian + Bayes)
+     - Multi-angle upload (dorsal ekstra / belly / head) via MultiViewPooler
+     - Clutch Screening 2–10 hatchlings (Cross-Sibling Transformer)
    ============================================================ */
 
 // ---- Configuration ----
 // Default values (bisa di-override via Settings Modal → disimpan di localStorage)
 const DEFAULT_HF_SPACE = 'samfhy/ball-python-morph-identifier';
-const DEFAULT_API_URL = 'https://samfhy-ball-python-morph-identifier.hf.space';
 
 // Dynamic getters — ambil dari localStorage jika ada
 function getHfSpace() {
@@ -26,15 +32,56 @@ function getHfToken() {
 // Gradio client instance (akan di-init saat connect)
 let gradioClient = null;
 
-const MORPH_LABELS = [
-    'Pastel', 'Clown', 'Yellow Belly', 'Enchi', 'Piebald', 'Leopard',
-    'Orange Dream', 'Fire', 'Mojave', 'Spotnose', 'Banana', 'Desert Ghost',
-    'Black Pastel', 'Hypo', 'Normal', 'Pinstripe', 'GHI', 'Lesser',
-    'Cinnamon', 'Red Stripe', 'Black Head', 'Super Pastel', 'Chocolate',
-    'Axanthic (VPI)', 'Cypress', 'Vanilla', 'Gravel', 'Butter', 'Ultramel',
-    'Asphalt', 'Calico', 'Stranger', 'Spider', 'Lavender Albino',
-    'Hurricane', 'Mahogany', 'Albino'
+// ---- Data Morph Fallback (v4.1 Top-60) ----
+// Daftar label lengkap termasuk "Normal" (fallback jika /config gagal diakses)
+const FALLBACK_MORPH_LABELS = [
+    'Acid', 'Albino', 'Asphalt', 'Axanthic (TSK)', 'Axanthic (VPI)', 'Bamboo',
+    'Banana', 'Black Head', 'Black Pastel', 'Blade', 'Bongo', 'Butter', 'Calico',
+    'Champagne', 'Chocolate', 'Cinnamon', 'Clown', 'Confusion', 'Cypress',
+    'Desert Ghost', 'Enchi', 'Fire', 'GHI', 'Genetic Stripe', 'Gravel',
+    'Het Red Axanthic', 'Hidden Gene Woma', 'Hurricane', 'Hypo', 'Lace',
+    'Lavender Albino', 'Leopard', 'Lesser', 'Mahogany', 'Mojave', 'Mystic',
+    'Normal', 'Orange Dream', 'Pastel', 'Phantom', 'Piebald', 'Pinstripe',
+    'Puzzle', 'Red Stripe', 'Russo', 'Special', 'Specter', 'Spider', 'Spotnose',
+    'Stranger', 'Sugar', 'Sunset', 'Super Enchi', 'Super Orange Dream',
+    'Super Pastel', 'Super Yellow Belly', 'Ultramel', 'Vanilla', 'Wookie',
+    'Yellow Belly'
 ];
+
+// Morph resesif (untuk dropdown "Het Recessives") — sesuai src/mendelian.py di Space
+const FALLBACK_RECESSIVE_MORPHS = [
+    'Albino', 'Axanthic (TSK)', 'Axanthic (VPI)', 'Clown', 'Desert Ghost',
+    'Genetic Stripe', 'Hypo', 'Lavender Albino', 'Piebald', 'Puzzle',
+    'Sunset', 'Ultramel'
+];
+
+// Morph incomplete-dominant yang eligible jadi "Super" (homozygous)
+const FALLBACK_SUPER_ELIGIBLE = [
+    'Acid', 'Asphalt', 'Bamboo', 'Banana', 'Black Head', 'Black Pastel', 'Blade',
+    'Bongo', 'Butter', 'Calico', 'Chocolate', 'Cinnamon', 'Confusion', 'Cypress',
+    'Enchi', 'Fire', 'GHI', 'Gravel', 'Het Red Axanthic', 'Hurricane', 'Lace',
+    'Leopard', 'Lesser', 'Mahogany', 'Mojave', 'Mystic', 'Orange Dream', 'Phantom',
+    'Red Stripe', 'Russo', 'Special', 'Specter', 'Spotnose', 'Stranger', 'Sugar',
+    'Vanilla', 'Wookie', 'Yellow Belly'
+];
+
+// Alias tampilan (nilai canonical yang dikirim ke API tetap di kiri→kanan terbalik)
+const DISPLAY_ALIASES = {
+    'Banana': 'Banana (Coral Glow)'
+};
+
+function displayLabel(value) {
+    return DISPLAY_ALIASES[value] || value;
+}
+
+// Daftar pilihan aktif — dioverride dari /config Space saat connect berhasil
+let currentChoices = {
+    visual: FALLBACK_MORPH_LABELS.filter(m => m !== 'Normal').map(m => [displayLabel(m), m]),
+    het: FALLBACK_RECESSIVE_MORPHS.map(m => [m, m]),
+    super: FALLBACK_SUPER_ELIGIBLE.map(m => [displayLabel(m), m])
+};
+
+let MORPH_LABELS = [...FALLBACK_MORPH_LABELS].sort();
 
 // Morph color mapping for visual enrichment
 const MORPH_COLORS = {
@@ -54,6 +101,9 @@ const MORPH_COLORS = {
     'Axanthic (VPI)': '#9ca3af',
     'Lavender Albino': '#c4b5fd',
     'Spotnose': '#a3e635',
+    'Acid': '#facc15',
+    'Specter': '#475569',
+    'Bamboo': '#86efac',
     'default': '#d4a84b'
 };
 
@@ -63,6 +113,11 @@ const EXAMPLES = [
         url: 'images/enchi_albino_clown.png',
         label: 'Enchi, Albino, Clown',
         morphs: ['Enchi', 'Albino', 'Clown']
+    },
+    {
+        url: 'images/hypo_banana_pastel_enchi.png',
+        label: 'Hypo, Banana, Pastel, Enchi',
+        morphs: ['Hypo', 'Banana', 'Pastel', 'Enchi']
     },
     {
         url: 'images/mojave_ghi.png',
@@ -80,6 +135,26 @@ const EXAMPLES = [
         morphs: ['Yellow Belly']
     }
 ];
+
+
+// ---- Application State ----
+// Multi-angle uploads (foto tambahan per kategori)
+let extraFiles = [];   // dorsal / body ekstra
+let bellyFiles = [];   // belly / ventral
+let headFiles = [];    // head / headstamp
+
+// Clutch screening files (2–10 hatchlings)
+let clutchFiles = [];
+
+// State filter genetik per konteks (identifikasi tunggal vs clutch)
+function newParentsState() {
+    return {
+        sireVisual: [], sireHets: [], sireSupers: [],
+        damVisual: [], damHets: [], damSupers: []
+    };
+}
+const parentsSingle = newParentsState();
+const parentsClutch = newParentsState();
 
 
 // ---- DOM Elements ----
@@ -120,7 +195,10 @@ document.addEventListener('DOMContentLoaded', () => {
     initEventListeners();
     initScrollObserver();
     initSettingsModal();     // Settings modal logic
-    connectToHuggingFace(); // Auto-connect ke HF Space
+    initExtraAngles();       // Upload multi-angle (belly/head/ekstra)
+    initParentSelectors();   // Chip selector Sire & Dam
+    initClutchSection();     // Clutch screening 2–10 hatchlings
+    connectToHuggingFace();  // Auto-connect ke HF Space
 });
 
 
@@ -137,7 +215,6 @@ async function connectToHuggingFace() {
 
     const hfSpace = getHfSpace();
     const hfToken = getHfToken();
-    const apiUrl = getApiUrl();
 
     console.log(`🔗 Connecting to: ${hfSpace}${hfToken ? ' (with token)' : ' (no token)'}`);
 
@@ -157,20 +234,18 @@ async function connectToHuggingFace() {
             console.log('✅ Connected to HuggingFace Space via @gradio/client');
             updateConnectionStatus('connected');
             showToast('✅', `Terhubung ke ${hfSpace}${hfToken ? ' (authenticated)' : ''}`);
+
+            // Muat konfigurasi Space (daftar morph & pilihan dropdown terbaru)
+            await loadSpaceConfig();
             return;
         } catch (e) {
             console.warn('Gradio client import failed, falling back to REST API:', e);
         }
 
         // Fallback: Test koneksi via REST API
-        const headers = {};
-        if (hfToken) {
-            headers['Authorization'] = `Bearer ${hfToken}`;
-        }
-
-        const response = await fetch(`${apiUrl}/api/config`, {
+        const response = await fetch(`${getApiUrl()}/config`, {
             method: 'GET',
-            headers,
+            headers: authHeaders(),
             signal: AbortSignal.timeout(10000)
         });
 
@@ -178,14 +253,75 @@ async function connectToHuggingFace() {
             console.log('✅ Connected to HuggingFace Space via REST API');
             updateConnectionStatus('connected');
             showToast('✅', `Terhubung ke ${hfSpace} via REST API`);
+            await loadSpaceConfig();
         } else {
             throw new Error(`HTTP ${response.status}`);
         }
     } catch (error) {
         console.warn('⚠️ Could not connect to HuggingFace:', error);
         updateConnectionStatus('offline');
-        showToast('⚠️', 'Mode offline — hasil demo akan ditampilkan');
+        showToast('⚠️', 'Mode offline — gunakan daftar morph bawaan');
     }
+}
+
+function authHeaders() {
+    const hfToken = getHfToken();
+    return hfToken ? { 'Authorization': `Bearer ${hfToken}` } : {};
+}
+
+
+/**
+ * Muat /config dari Space untuk mengambil:
+ *  - daftar morph terbaru (60 label v4.1)
+ *  - choices dropdown Sire/Dam (visual, het recessive, super)
+ * Agar UI selalu sinkron dengan model di Space tanpa deploy ulang.
+ */
+async function loadSpaceConfig() {
+    try {
+        const response = await fetch(`${getApiUrl()}/config`, {
+            headers: authHeaders(),
+            signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const cfg = await response.json();
+
+        const components = cfg.components || [];
+        const findDropdownChoices = (matchFn) => {
+            for (const c of components) {
+                if (c.type === 'dropdown' && matchFn(String((c.props || {}).label || ''))) {
+                    return normalizeChoices(c.props.choices);
+                }
+            }
+            return null;
+        };
+
+        const visual = findDropdownChoices(l => l.includes('Sire') && l.includes('Visual'));
+        const het = findDropdownChoices(l => l.includes('Het Recessives'));
+        const sup = findDropdownChoices(l => l.includes('Homozygous'));
+
+        if (visual && visual.length) {
+            currentChoices.visual = visual;
+            // Daftar label lengkap = semua choice visual + "Normal"
+            const values = [...new Set(visual.map(pair => pair[1]))];
+            MORPH_LABELS = [...new Set([...values, 'Normal'])].sort();
+        }
+        if (het && het.length) currentChoices.het = het;
+        if (sup && sup.length) currentChoices.super = sup;
+
+        console.log(`📋 Config Space dimuat: ${MORPH_LABELS.length} morph label`);
+        refreshMorphCatalog();
+        renderAllParentSelectors();
+    } catch (e) {
+        console.warn('⚠️ Gagal memuat /config Space, memakai daftar fallback:', e);
+    }
+}
+
+function normalizeChoices(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.map(c => {
+        if (Array.isArray(c)) return [String(c[0]), String(c[1] !== undefined ? c[1] : c[0])];
+        return [String(c), String(c)];
+    });
 }
 
 
@@ -229,7 +365,190 @@ function updateConnectionStatus(status) {
 
 
 // ============================================================
-// Identify Morphs — Main API Call
+// API Layer — Gradio Queue Protocol (v4.1 Space)
+// ============================================================
+
+const FN_INDEX_PREDICT_SINGLE = 1;
+const FN_INDEX_PREDICT_CLUTCH = 2;
+
+/**
+ * Bangun array input untuk /predict_single, sesuai urutan komponen di Space:
+ * [img, extra_files, sire_visual, sire_hets, sire_supers,
+ *  dam_visual, dam_hets, dam_supers, belly_files, head_files]
+ */
+function buildSinglePayload(imgFile) {
+    return [
+        imgFile,
+        extraFiles.length ? extraFiles.map(f => f.file) : null,
+        parentsSingle.sireVisual.length ? [...parentsSingle.sireVisual] : null,
+        parentsSingle.sireHets.length ? [...parentsSingle.sireHets] : null,
+        parentsSingle.sireSupers.length ? [...parentsSingle.sireSupers] : null,
+        parentsSingle.damVisual.length ? [...parentsSingle.damVisual] : null,
+        parentsSingle.damHets.length ? [...parentsSingle.damHets] : null,
+        parentsSingle.damSupers.length ? [...parentsSingle.damSupers] : null,
+        bellyFiles.length ? bellyFiles.map(f => f.file) : null,
+        headFiles.length ? headFiles.map(f => f.file) : null
+    ];
+}
+
+/**
+ * Bangun array input untuk /predict_clutch:
+ * [clutch_files, sire_visual, sire_hets, sire_supers, dam_visual, dam_hets, dam_supers]
+ */
+function buildClutchPayload() {
+    const p = parentsClutch;
+    return [
+        clutchFiles.map(f => f.file),
+        p.sireVisual.length ? [...p.sireVisual] : null,
+        p.sireHets.length ? [...p.sireHets] : null,
+        p.sireSupers.length ? [...p.sireSupers] : null,
+        p.damVisual.length ? [...p.damVisual] : null,
+        p.damHets.length ? [...p.damHets] : null,
+        p.damSupers.length ? [...p.damSupers] : null
+    ];
+}
+
+/**
+ * Jalankan prediksi via @gradio/client (strategi utama)
+ */
+async function predictViaClient(apiName, dataArr) {
+    const result = await gradioClient.predict(apiName, dataArr);
+    return result.data;
+}
+
+/**
+ * Upload file ke Space via REST → kembalikan path server
+ */
+async function restUploadFile(file) {
+    const apiUrl = getApiUrl();
+    const formData = new FormData();
+    formData.append('files', file, file.name || 'image.png');
+
+    const response = await fetch(`${apiUrl}/gradio_api/upload`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: formData
+    });
+
+    if (!response.ok) {
+        throw new Error(`Upload failed: ${response.status}`);
+    }
+
+    const uploadResult = await response.json();
+    return uploadResult[0];
+}
+
+function toFileData(path, name) {
+    return {
+        path,
+        orig_name: name || 'image.png',
+        meta: { _type: 'gradio.FileData' }
+    };
+}
+
+/**
+ * Jalankan prediksi via REST API dengan protokol queue Gradio 5/6:
+ * POST /gradio_api/queue/join → GET /gradio_api/queue/data (SSE stream)
+ */
+async function restQueueCall(fnIndex, dataArr, timeoutMs = 300000) {
+    const apiUrl = getApiUrl();
+    const sessionHash = generateSessionHash();
+
+    // Step 1: join queue
+    const joinResponse = await fetch(`${apiUrl}/gradio_api/queue/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+            data: dataArr,
+            fn_index: fnIndex,
+            session_hash: sessionHash
+        })
+    });
+
+    if (!joinResponse.ok) {
+        const detail = await joinResponse.text().catch(() => '');
+        throw new Error(`Queue join failed: ${joinResponse.status} ${detail.slice(0, 160)}`);
+    }
+
+    // Step 2: baca SSE stream sampai process_completed
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const streamResponse = await fetch(
+            `${apiUrl}/gradio_api/queue/data?session_hash=${encodeURIComponent(sessionHash)}`,
+            { headers: authHeaders(), signal: controller.signal }
+        );
+
+        if (!streamResponse.ok || !streamResponse.body) {
+            throw new Error(`Queue data stream failed: ${streamResponse.status}`);
+        }
+
+        const reader = streamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            let newlineIdx;
+            while ((newlineIdx = buffer.indexOf('\n')) >= 0) {
+                const line = buffer.slice(0, newlineIdx).trim();
+                buffer = buffer.slice(newlineIdx + 1);
+
+                if (!line.startsWith('data:')) continue;
+
+                let msg;
+                try {
+                    msg = JSON.parse(line.slice(5).trim());
+                } catch {
+                    continue; // bagian stream belum lengkap / bukan JSON
+                }
+
+                if (msg.msg === 'process_completed') {
+                    if (msg.success === false) {
+                        // Detail error bisa ada di output.error, message, atau title
+                        const detail = msg.output?.error || msg.message || msg.title || 'Prediksi gagal di server';
+                        throw new Error(String(detail));
+                    }
+                    return msg.output?.data;
+                }
+                if (msg.msg === 'unexpected_error' || msg.msg === 'generate_error') {
+                    throw new Error(msg.message || msg.error || 'Terjadi error pada server AI');
+                }
+                if (msg.msg === 'queue_full') {
+                    throw new Error('Server sedang penuh (queue full), coba lagi sebentar');
+                }
+            }
+        }
+        throw new Error('Koneksi ke server terputus sebelum hasil diterima');
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Ubah File objects menjadi array FileData untuk payload REST
+ */
+async function toRestFileArray(files) {
+    if (!files || !files.length) return null;
+    const out = [];
+    for (const f of files) {
+        const path = await restUploadFile(f.file);
+        out.push(toFileData(path, f.file.name));
+    }
+    return out;
+}
+
+function generateSessionHash() {
+    return Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+}
+
+
+// ============================================================
+// Identify Morphs — Main Flow (Single Snake)
 // ============================================================
 
 async function identifyMorphs() {
@@ -242,186 +561,704 @@ async function identifyMorphs() {
     identifyBtn.disabled = true;
 
     try {
-        let imageBlob = currentImageData;
+        let imageFile = currentImageData;
 
         // Jika tidak ada file data, coba ambil dari preview src
-        if (!imageBlob && previewImage.src) {
+        if (!imageFile && previewImage.src) {
             try {
                 const response = await fetch(previewImage.src);
-                imageBlob = await response.blob();
+                const blob = await response.blob();
+                imageFile = new File([blob], 'image.png', { type: blob.type || 'image/png' });
             } catch {
                 throw new Error('Tidak bisa memproses gambar');
             }
         }
 
-        let result;
+        let data;
 
-        // Strategi 1: Pakai @gradio/client (paling reliable)
+        // Strategi 1: @gradio/client (paling reliable)
         if (gradioClient) {
-            result = await callViaGradioClient(imageBlob);
+            try {
+                console.log('🔄 Calling /predict_single via @gradio/client...');
+                data = await predictViaClient('/predict_single', buildSinglePayload(imageFile));
+            } catch (e) {
+                console.warn('⚠️ Gradio client predict gagal, fallback ke REST queue:', e);
+                data = await identifyViaRest(imageFile);
+            }
         } else {
-            // Strategi 2: REST API langsung
-            result = await callViaRestAPI(imageBlob);
+            // Strategi 2: REST API langsung (queue protocol)
+            data = await identifyViaRest(imageFile);
         }
 
-        // Jika result kosong, tampilkan state kosong
-        if (!result || Object.keys(result).length === 0) {
+        const parsed = parsePredictResponse(data);
+
+        // Jika tidak ada morph di atas threshold → tampilkan state kosong + catatan dari API
+        if (!parsed.probs || Object.keys(parsed.probs).length === 0) {
             showState('empty');
+            setEmptyNote(parsed.markdown);
             showToast('ℹ️', 'Tidak ada morph yang terdeteksi pada gambar ini');
             return;
         }
 
-        displayResults(result);
+        clearEmptyNote();
+        displayResults(parsed.probs);
+        renderResultsMarkdown(parsed.markdown);
         showState('results');
         showToast('✅', 'Identifikasi berhasil!');
 
     } catch (error) {
         console.error('Identification error:', error);
+        const msg = formatApiError(error);
         showState('empty');
-        showToast('⚠️', `Gagal mengidentifikasi: ${error.message || 'API tidak tersedia'}`);
+        setEmptyNote(null, `Gagal mengidentifikasi: ${msg}`);
+        showToast('⚠️', `Gagal mengidentifikasi: ${msg}`);
     } finally {
         identifyBtn.disabled = false;
     }
 }
 
-
 /**
- * Strategi 1: Call via @gradio/client
- * Ini cara paling reliable karena library handle semuanya
+ * Format pesan error API — tambah hint HF Token untuk error kuota ZeroGPU
  */
-async function callViaGradioClient(imageBlob) {
-    console.log('🔄 Calling via @gradio/client...');
-
-    const result = await gradioClient.predict('/predict', {
-        img: imageBlob
-    });
-
-    // Gradio Label output format: { label, confidences: [{label, confidence}] }
-    const data = result.data?.[0];
-    return parseGradioResult(data);
-}
-
-
-/**
- * Strategi 2: Call via REST API (tanpa @gradio/client)
- * Menggunakan Gradio REST endpoints langsung
- */
-async function callViaRestAPI(imageBlob) {
-    console.log('🔄 Calling via REST API...');
-
-    const apiUrl = getApiUrl();
-    const hfToken = getHfToken();
-    const authHeaders = hfToken ? { 'Authorization': `Bearer ${hfToken}` } : {};
-
-    // Step 1: Upload gambar
-    const formData = new FormData();
-    formData.append('files', imageBlob, 'image.png');
-
-    const uploadResponse = await fetch(`${apiUrl}/upload`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: formData
-    });
-
-    if (!uploadResponse.ok) {
-        throw new Error(`Upload failed: ${uploadResponse.status}`);
+function formatApiError(error) {
+    const msg = error.message || 'API tidak tersedia';
+    if (/zerogpu|quota/i.test(msg)) {
+        return `${msg} (tambahkan HF Token di Pengaturan ⚙️ untuk kuota lebih besar)`;
     }
+    return msg;
+}
 
-    const uploadResult = await uploadResponse.json();
-    const filePath = uploadResult[0];
-
-    // Step 2: Call predict via /api/predict
-    const predictPayload = {
-        data: [{
-            path: filePath,
-            url: `${apiUrl}/file=${filePath}`,
-            orig_name: 'image.png',
-            size: imageBlob.size,
-            mime_type: imageBlob.type || 'image/png'
-        }],
-        fn_index: 0,
-        session_hash: generateSessionHash()
-    };
-
-    const predictResponse = await fetch(`${apiUrl}/api/predict`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify(predictPayload)
-    });
-
-    if (!predictResponse.ok) {
-        // Coba endpoint alternatif /run/predict
-        return await callViaRunEndpoint(filePath, imageBlob);
-    }
-
-    const predictResult = await predictResponse.json();
-    return parseGradioResult(predictResult.data?.[0]);
+async function identifyViaRest(imageFile) {
+    console.log('🔄 Calling /predict_single via REST queue...');
+    const filePath = await restUploadFile(imageFile);
+    const dataArr = buildSinglePayload(null);
+    dataArr[0] = toFileData(filePath, imageFile.name || 'image.png');
+    // Upload foto tambahan (jika ada)
+    dataArr[1] = await toRestFileArray(extraFiles);
+    dataArr[8] = await toRestFileArray(bellyFiles);
+    dataArr[9] = await toRestFileArray(headFiles);
+    return restQueueCall(FN_INDEX_PREDICT_SINGLE, dataArr);
 }
 
 
 /**
- * Strategi 2b: Endpoint /run/predict (Gradio versi tertentu)
+ * Parse response /predict_single → { probs: {morph: conf}, markdown: string }
+ * data[0] bisa berupa:
+ *  - Format gr.Label: { label, confidences: [{label, confidence}] }
+ *  - Plain dict: { morph: confidence }
  */
-async function callViaRunEndpoint(filePath, imageBlob) {
-    console.log('🔄 Trying /run/predict endpoint...');
+function parsePredictResponse(data) {
+    if (!data || data.length === 0) throw new Error('No data returned from API');
 
-    const apiUrl = getApiUrl();
-    const hfToken = getHfToken();
-    const authHeaders = hfToken ? { 'Authorization': `Bearer ${hfToken}` } : {};
+    const raw = data[0];
+    const markdown = typeof data[1] === 'string' ? data[1] : '';
+    const probs = {};
 
-    const payload = {
-        data: [{
-            path: filePath,
-            url: `${apiUrl}/file=${filePath}`,
-            orig_name: 'image.png',
-            size: imageBlob.size,
-            mime_type: imageBlob.type || 'image/png'
-        }]
-    };
-
-    const response = await fetch(`${apiUrl}/run/predict`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify(payload)
-    });
-
-    if (!response.ok) throw new Error(`Run endpoint failed: ${response.status}`);
-
-    const result = await response.json();
-    return parseGradioResult(result.data?.[0]);
-}
-
-
-/**
- * Parse Gradio result ke format { morphName: confidence }
- */
-function parseGradioResult(data) {
-    if (!data) throw new Error('No data returned from API');
-
-    // Format 1: { confidences: [{label, confidence}] } (gr.Label output)
-    if (data.confidences && Array.isArray(data.confidences)) {
-        const results = {};
-        data.confidences.forEach(item => {
-            results[item.label] = item.confidence;
+    if (raw && Array.isArray(raw.confidences)) {
+        raw.confidences.forEach(item => {
+            probs[item.label] = item.confidence;
         });
-        return results;
-    }
-
-    // Format 2: { label: confidence } langsung
-    if (typeof data === 'object' && !Array.isArray(data)) {
-        // Pastikan values adalah angka
-        const hasNumericValues = Object.values(data).some(v => typeof v === 'number');
-        if (hasNumericValues) {
-            return data;
+    } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        // Format 2: { morph: confidence } langsung
+        for (const [k, v] of Object.entries(raw)) {
+            if (typeof v === 'number') probs[k] = v;
         }
     }
 
-    throw new Error('Unexpected API response format');
+    return { probs, markdown };
 }
 
 
-function generateSessionHash() {
-    return Math.random().toString(36).substring(2, 12);
+// ============================================================
+// Results Markdown Rendering (marked.js dari CDN)
+// ============================================================
+
+let markedModule; // undefined = belum dicoba, false = gagal, object = siap
+
+async function getMarked() {
+    if (markedModule !== undefined) return markedModule;
+    try {
+        const mod = await import('https://cdn.jsdelivr.net/npm/marked@12.0.2/+esm');
+        markedModule = mod.marked || mod.default;
+    } catch (e) {
+        console.warn('marked.js gagal dimuat, markdown dirender sebagai teks biasa:', e);
+        markedModule = false;
+    }
+    return markedModule;
+}
+
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+
+async function renderMarkdownInto(el, md) {
+    if (!el) return;
+    if (!md) {
+        el.innerHTML = '';
+        return;
+    }
+    const marked = await getMarked();
+    if (marked && typeof marked.parse === 'function') {
+        el.innerHTML = marked.parse(md);
+    } else {
+        el.innerHTML = `<pre class="md-fallback">${escapeHtml(md)}</pre>`;
+    }
+}
+
+/** Tampilkan breakdown markdown di panel hasil (accordion "Detail Analisis") */
+async function renderResultsMarkdown(md) {
+    const detailsWrap = document.getElementById('results-details');
+    const mdEl = document.getElementById('results-details-body');
+    if (!detailsWrap || !mdEl) return;
+
+    if (!md || !md.trim()) {
+        detailsWrap.style.display = 'none';
+        return;
+    }
+
+    await renderMarkdownInto(mdEl, md);
+    detailsWrap.style.display = 'block';
+
+    // Selalu mulai dalam keadaan terbuka saat hasil baru muncul
+    const body = document.getElementById('results-details-body');
+    const toggle = document.getElementById('details-toggle');
+    if (body) body.classList.remove('collapsed');
+    if (toggle) {
+        toggle.setAttribute('aria-expanded', 'true');
+        const chevron = toggle.querySelector('.toggle-chevron');
+        if (chevron) chevron.style.transform = '';
+    }
+}
+
+/** Catatan tambahan di empty state (mis. "tidak ada morph ≥50%") */
+async function setEmptyNote(md, plainText) {
+    const noteEl = document.getElementById('results-empty-note');
+    if (!noteEl) return;
+    if (plainText) {
+        noteEl.innerHTML = `<p class="empty-note-text">${escapeHtml(plainText)}</p>`;
+        noteEl.style.display = 'block';
+        return;
+    }
+    if (md && md.trim()) {
+        const marked = await getMarked();
+        // Hanya ambil paragraf pertama/catatatan singkat (buang tabel panjang)
+        const firstBlock = md.split('\n\n')[0];
+        noteEl.innerHTML = marked
+            ? marked.parse(firstBlock)
+            : `<p class="empty-note-text">${escapeHtml(firstBlock)}</p>`;
+        noteEl.style.display = 'block';
+    } else {
+        noteEl.style.display = 'none';
+    }
+}
+
+function clearEmptyNote() {
+    const noteEl = document.getElementById('results-empty-note');
+    if (noteEl) {
+        noteEl.innerHTML = '';
+        noteEl.style.display = 'none';
+    }
+}
+
+
+// ============================================================
+// Parent (Sire & Dam) Chip Selectors
+// ============================================================
+
+const SELECTOR_DEFS = [
+    // [mountId, stateObj, key, label]
+    ['sel-s-v', parentsSingle, 'sireVisual', 'Sire (Jantan) — Morph Visual'],
+    ['sel-s-h', parentsSingle, 'sireHets', 'Sire — Het Recessive'],
+    ['sel-d-v', parentsSingle, 'damVisual', 'Dam (Betina) — Morph Visual'],
+    ['sel-d-h', parentsSingle, 'damHets', 'Dam — Het Recessive'],
+    ['sel-s-s', parentsSingle, 'sireSupers', 'Sire — Gen Super (Homozygous)'],
+    ['sel-d-s', parentsSingle, 'damSupers', 'Dam — Gen Super (Homozygous)'],
+    ['sel-c-sv', parentsClutch, 'sireVisual', 'Sire (Jantan) — Morph Visual'],
+    ['sel-c-sh', parentsClutch, 'sireHets', 'Sire — Het Recessive'],
+    ['sel-c-dv', parentsClutch, 'damVisual', 'Dam (Betina) — Morph Visual'],
+    ['sel-c-dh', parentsClutch, 'damHets', 'Dam — Het Recessive'],
+    ['sel-c-ss', parentsClutch, 'sireSupers', 'Sire — Gen Super (Homozygous)'],
+    ['sel-c-ds', parentsClutch, 'damSupers', 'Dam — Gen Super (Homozygous)']
+];
+
+function kindForStateKey(key) {
+    if (key.endsWith('Visual')) return 'visual';
+    if (key.endsWith('Hets')) return 'het';
+    return 'super';
+}
+
+function initParentSelectors() {
+    renderAllParentSelectors();
+}
+
+function renderAllParentSelectors() {
+    for (const [mountId, stateObj, key, label] of SELECTOR_DEFS) {
+        const mount = document.getElementById(mountId);
+        if (!mount) continue;
+        buildChipSelector(mount, { stateObj, key, label, kind: kindForStateKey(key) });
+    }
+}
+
+function buildChipSelector(mount, { stateObj, key, label, kind }) {
+    mount.innerHTML = '';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'chip-select';
+
+    // Header: label + jumlah terpilih + reset
+    const head = document.createElement('div');
+    head.className = 'chip-select-head';
+
+    const labelEl = document.createElement('span');
+    labelEl.className = 'chip-select-label';
+    labelEl.textContent = label;
+
+    const countEl = document.createElement('span');
+    countEl.className = 'chip-count';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'chip-reset';
+    resetBtn.textContent = 'Reset';
+    resetBtn.addEventListener('click', () => {
+        stateObj[key] = [];
+        updateSelectorUI();
+    });
+
+    head.append(labelEl, countEl, resetBtn);
+
+    // Search filter
+    const search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'chip-search';
+    search.placeholder = 'Cari morph...';
+
+    // Container chip (scrollable)
+    const chipsWrap = document.createElement('div');
+    chipsWrap.className = 'chips-scroll';
+
+    wrap.append(head, search, chipsWrap);
+    mount.appendChild(wrap);
+
+    const choices = currentChoices[kind] || [];
+    const chipButtons = [];
+
+    for (const [display, value] of choices) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'morph-chip';
+        chip.textContent = display;
+        chip.dataset.value = value;
+        chip.addEventListener('click', () => {
+            const arr = stateObj[key];
+            const idx = arr.indexOf(value);
+            if (idx >= 0) arr.splice(idx, 1);
+            else arr.push(value);
+            updateSelectorUI();
+        });
+        chipsWrap.appendChild(chip);
+        chipButtons.push({ el: chip, value, display: display.toLowerCase() });
+    }
+
+    search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        for (const cb of chipButtons) {
+            cb.el.style.display = (!q || cb.display.includes(q)) ? '' : 'none';
+        }
+    });
+
+    function updateSelectorUI() {
+        const selected = stateObj[key];
+        countEl.textContent = selected.length ? `${selected.length} dipilih` : '';
+        resetBtn.style.visibility = selected.length ? 'visible' : 'hidden';
+        for (const cb of chipButtons) {
+            cb.el.classList.toggle('selected', selected.includes(cb.value));
+        }
+    }
+
+    updateSelectorUI();
+}
+
+
+// ============================================================
+// Extra Angles Upload (dorsal ekstra / belly / head)
+// ============================================================
+
+const EXTRA_ANGLE_DEFS = [
+    { key: 'extra', inputId: 'input-extra-files', addBtnId: 'add-extra-btn', stripId: 'strip-extra', getArr: () => extraFiles, max: 10 },
+    { key: 'belly', inputId: 'input-belly-files', addBtnId: 'add-belly-btn', stripId: 'strip-belly', getArr: () => bellyFiles, max: 10 },
+    { key: 'head', inputId: 'input-head-files', addBtnId: 'add-head-btn', stripId: 'strip-head', getArr: () => headFiles, max: 10 }
+];
+
+function initExtraAngles() {
+    for (const def of EXTRA_ANGLE_DEFS) {
+        const input = document.getElementById(def.inputId);
+        const addBtn = document.getElementById(def.addBtnId);
+        if (!input || !addBtn) continue;
+
+        addBtn.addEventListener('click', () => input.click());
+
+        input.addEventListener('change', () => {
+            addFilesToGroup(def, Array.from(input.files || []));
+            input.value = '';
+        });
+    }
+}
+
+function addFilesToGroup(def, files) {
+    const arr = def.getArr();
+    for (const file of files) {
+        if (!file.type.startsWith('image/')) {
+            showToast('⚠️', `"${file.name}" bukan file gambar`);
+            continue;
+        }
+        if (arr.length >= def.max) {
+            showToast('⚠️', `Maksimal ${def.max} foto per kategori`);
+            break;
+        }
+        arr.push({ file, url: URL.createObjectURL(file) });
+    }
+    renderThumbStrip(def);
+}
+
+function renderThumbStrip(def) {
+    const strip = document.getElementById(def.stripId);
+    if (!strip) return;
+    const arr = def.getArr();
+    strip.innerHTML = '';
+
+    for (let i = 0; i < arr.length; i++) {
+        const item = document.createElement('div');
+        item.className = 'thumb-item';
+
+        const img = document.createElement('img');
+        img.src = arr[i].url;
+        img.alt = arr[i].file.name;
+        img.loading = 'lazy';
+
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'thumb-remove';
+        rm.title = 'Hapus foto';
+        rm.innerHTML = '&times;';
+        rm.addEventListener('click', () => {
+            URL.revokeObjectURL(arr[i].url);
+            arr.splice(i, 1);
+            renderThumbStrip(def);
+        });
+
+        item.append(img, rm);
+        strip.appendChild(item);
+    }
+
+    const counter = document.getElementById(`count-${def.key}`);
+    if (counter) {
+        counter.textContent = arr.length ? `${arr.length} foto` : '';
+    }
+}
+
+
+// ============================================================
+// Clutch Screening Section (2–10 Hatchlings)
+// ============================================================
+
+const CLUTCH_MIN = 2;
+const CLUTCH_MAX = 10;
+
+function initClutchSection() {
+    const zone = document.getElementById('clutch-zone');
+    const input = document.getElementById('clutch-files-input');
+    const addBtn = document.getElementById('clutch-add-btn');
+    const screenBtn = document.getElementById('clutch-screen-btn');
+
+    if (zone && input) {
+        zone.addEventListener('click', () => input.click());
+        zone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            zone.classList.add('drag-over');
+        });
+        zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+        zone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            zone.classList.remove('drag-over');
+            addClutchFiles(Array.from(e.dataTransfer.files || []));
+        });
+    }
+
+    if (addBtn && input) {
+        addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            input.click();
+        });
+    }
+
+    if (input) {
+        input.addEventListener('change', () => {
+            addClutchFiles(Array.from(input.files || []));
+            input.value = '';
+        });
+    }
+
+    if (screenBtn) {
+        screenBtn.addEventListener('click', screenClutch);
+    }
+
+    renderClutchThumbs();
+}
+
+function addClutchFiles(files) {
+    let added = 0;
+    for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        if (clutchFiles.length >= CLUTCH_MAX) {
+            showToast('⚠️', `Maksimal ${CLUTCH_MAX} hatchling per clutch`);
+            break;
+        }
+        clutchFiles.push({ file, url: URL.createObjectURL(file) });
+        added++;
+    }
+    if (added) renderClutchThumbs();
+}
+
+function renderClutchThumbs() {
+    const grid = document.getElementById('clutch-thumbs');
+    const countEl = document.getElementById('clutch-count');
+    const screenBtn = document.getElementById('clutch-screen-btn');
+
+    if (countEl) {
+        countEl.textContent = clutchFiles.length
+            ? `${clutchFiles.length}/${CLUTCH_MAX} foto${clutchFiles.length < CLUTCH_MIN ? ` (minimal ${CLUTCH_MIN})` : ''}`
+            : `0/${CLUTCH_MAX} foto (minimal ${CLUTCH_MIN})`;
+        countEl.classList.toggle('is-valid', clutchFiles.length >= CLUTCH_MIN);
+    }
+
+    if (screenBtn) {
+        screenBtn.disabled = clutchFiles.length < CLUTCH_MIN;
+    }
+
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    clutchFiles.forEach((item, i) => {
+        const cell = document.createElement('div');
+        cell.className = 'clutch-thumb';
+
+        const badge = document.createElement('span');
+        badge.className = 'clutch-thumb-badge';
+        badge.textContent = `#${i + 1}`;
+
+        const img = document.createElement('img');
+        img.src = item.url;
+        img.alt = item.file.name;
+        img.loading = 'lazy';
+
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'thumb-remove';
+        rm.title = 'Hapus hatchling';
+        rm.innerHTML = '&times;';
+        rm.addEventListener('click', () => {
+            URL.revokeObjectURL(item.url);
+            clutchFiles.splice(i, 1);
+            renderClutchThumbs();
+        });
+
+        cell.append(badge, img, rm);
+        grid.appendChild(cell);
+    });
+}
+
+
+async function screenClutch() {
+    if (clutchFiles.length < CLUTCH_MIN) {
+        showToast('⚠️', `Upload minimal ${CLUTCH_MIN} foto hatchling`);
+        return;
+    }
+
+    showClutchState('loading');
+    const screenBtn = document.getElementById('clutch-screen-btn');
+    if (screenBtn) screenBtn.disabled = true;
+
+    try {
+        let data;
+
+        if (gradioClient) {
+            try {
+                console.log('🔄 Calling /predict_clutch via @gradio/client...');
+                data = await predictViaClient('/predict_clutch', buildClutchPayload());
+            } catch (e) {
+                console.warn('⚠️ Gradio client predict gagal, fallback ke REST queue:', e);
+                data = await screenClutchViaRest();
+            }
+        } else {
+            data = await screenClutchViaRest();
+        }
+
+        renderClutchResults(data);
+        showClutchState('results');
+        showToast('✅', 'Clutch screening selesai!');
+
+    } catch (error) {
+        console.error('Clutch error:', error);
+        const msg = formatApiError(error);
+        showClutchState('empty');
+        setClutchEmptyNote(`Gagal screening: ${msg}`);
+        showToast('⚠️', `Gagal screening clutch: ${msg}`);
+    } finally {
+        if (screenBtn) screenBtn.disabled = clutchFiles.length < CLUTCH_MIN;
+    }
+}
+
+async function screenClutchViaRest() {
+    console.log('🔄 Calling /predict_clutch via REST queue...');
+    const fileDataArr = await toRestFileArray(clutchFiles);
+    const dataArr = buildClutchPayload();
+    dataArr[0] = fileDataArr;
+    return restQueueCall(FN_INDEX_PREDICT_CLUTCH, dataArr);
+}
+
+
+function showClutchState(state) {
+    const emptyEl = document.getElementById('clutch-results-empty');
+    const loadingEl = document.getElementById('clutch-results-loading');
+    const displayEl = document.getElementById('clutch-results-display');
+
+    if (emptyEl) emptyEl.style.display = state === 'empty' ? 'flex' : 'none';
+    if (loadingEl) loadingEl.style.display = state === 'loading' ? 'flex' : 'none';
+    if (displayEl) displayEl.style.display = state === 'results' ? 'block' : 'none';
+}
+
+function setClutchEmptyNote(text) {
+    const noteEl = document.getElementById('clutch-empty-note');
+    if (!noteEl) return;
+    noteEl.textContent = text || '';
+    noteEl.style.display = text ? 'block' : 'none';
+}
+
+
+/**
+ * Render hasil clutch: [markdown verdict, gallery, dataframe babies, dataframe genes]
+ */
+async function renderClutchResults(data) {
+    if (!data || data.length < 4) throw new Error('Format response clutch tidak dikenali');
+
+    setClutchEmptyNote(null);
+
+    // 1. Verdict markdown
+    const verdictEl = document.getElementById('clutch-verdict-md');
+    await renderMarkdownInto(verdictEl, typeof data[0] === 'string' ? data[0] : '');
+
+    // 2. Gallery hatchlings
+    renderClutchGallery(data[1]);
+
+    // 3 & 4. Tabel per-hatchling dan per-gene
+    renderDataTable(document.getElementById('clutch-babies-table'), data[2]);
+    renderDataTable(document.getElementById('clutch-genes-table'), data[3]);
+}
+
+function renderClutchGallery(gallery) {
+    const grid = document.getElementById('clutch-gallery');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    if (!Array.isArray(gallery) || gallery.length === 0) return;
+
+    for (const item of gallery) {
+        const imageUrl = item?.image?.url || item?.image?.path || '';
+        const caption = typeof item?.caption === 'string' ? item.caption : '';
+
+        // Format caption dari Space: "#1 (TOP LAB PICK) | nama | morphs | Score 10.08"
+        const parts = caption.split('|').map(s => s.trim());
+        const rankMatch = (parts[0] || '').match(/#(\d+)/);
+        const rank = rankMatch ? rankMatch[1] : '?';
+        const isTopPick = /TOP LAB PICK/i.test(parts[0] || '');
+        const babyName = parts[1] || '';
+        const morphsTxt = parts[2] || '';
+        const scoreTxt = parts[3] || '';
+
+        const card = document.createElement('div');
+        card.className = 'gallery-card' + (isTopPick ? ' top-pick' : '');
+
+        const rankBadge = document.createElement('div');
+        rankBadge.className = 'gallery-rank';
+        rankBadge.textContent = `#${rank}`;
+        if (isTopPick) rankBadge.classList.add('is-top');
+
+        const img = document.createElement('img');
+        img.src = imageUrl;
+        img.alt = babyName || 'Hatchling';
+        img.loading = 'lazy';
+
+        const info = document.createElement('div');
+        info.className = 'gallery-info';
+
+        if (babyName) {
+            const nameEl = document.createElement('span');
+            nameEl.className = 'gallery-name';
+            nameEl.textContent = babyName;
+            info.appendChild(nameEl);
+        }
+        if (morphsTxt && morphsTxt !== '—') {
+            const morphsEl = document.createElement('span');
+            morphsEl.className = 'gallery-morphs';
+            morphsEl.textContent = morphsTxt;
+            info.appendChild(morphsEl);
+        }
+        if (scoreTxt) {
+            const scoreEl = document.createElement('span');
+            scoreEl.className = 'gallery-score';
+            scoreEl.textContent = scoreTxt.replace(/^Score\s*/i, '');
+            info.appendChild(scoreEl);
+        }
+
+        card.append(rankBadge, img, info);
+        grid.appendChild(card);
+    }
+}
+
+/**
+ * Render Gradio Dataframe ({headers: [...], data: [[...]]}) ke <table>
+ */
+function renderDataTable(tableEl, df) {
+    if (!tableEl) return;
+    tableEl.innerHTML = '';
+
+    const headers = Array.isArray(df?.headers) ? df.headers : [];
+    const rows = Array.isArray(df?.data) ? df.data : [];
+
+    if (!headers.length || !rows.length) {
+        const wrap = tableEl.closest('.table-block');
+        if (wrap) wrap.style.display = 'none';
+        return;
+    }
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const h of headers) {
+        const th = document.createElement('th');
+        th.textContent = String(h);
+        headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+
+    const tbody = document.createElement('tbody');
+    for (const row of rows) {
+        const tr = document.createElement('tr');
+        for (let c = 0; c < headers.length; c++) {
+            const td = document.createElement('td');
+            const val = row[c];
+            td.textContent = val === null || val === undefined ? '—' : String(val);
+            tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+    }
+
+    tableEl.append(thead, tbody);
+
+    const wrap = tableEl.closest('.table-block');
+    if (wrap) wrap.style.display = '';
 }
 
 
@@ -518,18 +1355,27 @@ function initExamples() {
 
 
 // ============================================================
-// Morph Grid
+// Morph Grid / Catalog
 // ============================================================
 
 function initMorphGrid() {
+    refreshMorphCatalog();
+}
+
+function refreshMorphCatalog() {
+    if (!morphGrid) return;
     morphGrid.innerHTML = '';
-    MORPH_LABELS.sort().forEach((morph, i) => {
+    [...MORPH_LABELS].sort().forEach((morph, i) => {
         const tag = document.createElement('span');
         tag.className = 'morph-tag';
-        tag.textContent = morph;
+        tag.textContent = displayLabel(morph);
         tag.style.animationDelay = `${i * 0.02}s`;
         morphGrid.appendChild(tag);
     });
+
+    // Update judul section "N Morph yang Dapat Dikenali"
+    const countEl = document.getElementById('morph-count-num');
+    if (countEl) countEl.textContent = `${MORPH_LABELS.length} Morph`;
 }
 
 
@@ -550,8 +1396,8 @@ function initEventListeners() {
         tabModePaste.addEventListener('click', () => {
             tabModePaste.classList.add('active');
             tabModeUpload.classList.remove('active');
-            modePasteContent.style.display = 'block';
             modeUploadContent.style.display = 'none';
+            modePasteContent.style.display = 'block';
         });
     }
 
@@ -625,6 +1471,29 @@ function initEventListeners() {
 
     identifyBtn.addEventListener('click', identifyMorphs);
 
+    // Toggle detail markdown di panel hasil
+    const detailsToggle = document.getElementById('details-toggle');
+    if (detailsToggle) {
+        detailsToggle.addEventListener('click', () => {
+            const body = document.getElementById('results-details-body');
+            const isCollapsed = body.classList.toggle('collapsed');
+            detailsToggle.setAttribute('aria-expanded', (!isCollapsed).toString());
+            const chevron = detailsToggle.querySelector('.toggle-chevron');
+            if (chevron) chevron.style.transform = isCollapsed ? 'rotate(-90deg)' : '';
+        });
+    }
+
+    // Toggle accordion "Foto Tambahan", "Orang Tua", & sub-accordion Super
+    for (const accId of ['extra-angles-acc', 'parents-acc', 'supers-acc', 'supers-clutch-acc']) {
+        const header = document.querySelector(`#${accId} .acc-header`);
+        if (!header) continue;
+        header.addEventListener('click', () => {
+            const acc = document.getElementById(accId);
+            const isCollapsed = acc.classList.toggle('is-collapsed');
+            header.setAttribute('aria-expanded', (!isCollapsed).toString());
+        });
+    }
+
     // Paste gambar dari clipboard (Keyboard / Event shortcut global)
     document.addEventListener('paste', (e) => {
         const items = e.clipboardData?.items;
@@ -695,7 +1564,7 @@ function initScrollObserver() {
 
 
 // ============================================================
-// File Upload Handler
+// File Upload Handler (gambar utama)
 // ============================================================
 
 function handleFileUpload(file) {
@@ -761,6 +1630,7 @@ function showPreview(src) {
     uploadZone.classList.add('has-image');
     identifyBtn.disabled = false;
     showState('empty');
+    clearEmptyNote();
 }
 
 function clearImage() {
@@ -772,6 +1642,7 @@ function clearImage() {
     currentImageData = null;
     fileInput.value = '';
     showState('empty');
+    clearEmptyNote();
 }
 
 
@@ -783,6 +1654,12 @@ function showState(state) {
     resultsEmpty.style.display = state === 'empty' ? 'flex' : 'none';
     resultsLoading.style.display = state === 'loading' ? 'flex' : 'none';
     resultsDisplay.style.display = state === 'results' ? 'block' : 'none';
+
+    // Reset detail markdown saat pindah state
+    if (state !== 'results') {
+        const detailsWrap = document.getElementById('results-details');
+        if (detailsWrap) detailsWrap.style.display = 'none';
+    }
 }
 
 
@@ -824,7 +1701,7 @@ function displayResults(predictions) {
             <div class="result-card-top">
                 <div>
                     <span class="morph-rank">#${index + 1}</span>
-                    <span class="morph-name">${morph}</span>
+                    <span class="morph-name">${displayLabel(morph)}</span>
                 </div>
                 <span class="morph-confidence">${percent}%</span>
             </div>
@@ -842,22 +1719,6 @@ function displayResults(predictions) {
             }, 100 + index * 80);
         });
     });
-}
-
-
-// ============================================================
-// Demo Results (Fallback saat API offline)
-// ============================================================
-
-function displayDemoResults() {
-    const demoData = {
-        'Pastel': 0.952,
-        'Enchi': 0.876,
-        'Yellow Belly': 0.734,
-        'Fire': 0.612,
-        'Spotnose': 0.489
-    };
-    displayResults(demoData);
 }
 
 
