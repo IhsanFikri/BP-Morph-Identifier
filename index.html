@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
     <!-- Ambient Background Effects -->
@@ -561,7 +561,34 @@
         </div>
     </div>
 
+    <!-- Floating QRIS Button (kanan bawah) -->
+    <button class="qris-fab" id="qris-fab" title="Tampilkan QRIS — Dukung VPS & Domain">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v1M14 20h1M20 19v2"/></svg>
+        <span class="qris-fab-text">Dukung VPS &amp; Domain</span>
+    </button>
+
+    <!-- QRIS Support Modal -->
+    <div class="modal-overlay qris-overlay" id="qris-modal" style="display:none;">
+        <div class="modal-card qris-card">
+            <button class="modal-close" id="qris-close" title="Tutup">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+            <div class="qris-body">
+                <h3 class="qris-title">☕ Dukung VPS &amp; Domain</h3>
+                <p class="qris-text">
+                    Situs ini berjalan di VPS + domain pribadi yang dibiayai sendiri.
+                    Kalau aplikasi ini membantu kamu, scan QRIS berikut buat traktir kopi —
+                    berapa pun sangat berarti! 🙏
+                </p>
+                <div class="qris-image-wrap">
+                    <img src="images/image.png" alt="QRIS — scan untuk support VPS & domain" loading="lazy">
+                </div>
+                <p class="qris-hint">Scan pakai e-wallet atau m-banking apa saja (berlaku untuk semua provider QRIS)</p>
+            </div>
+        </div>
+    </div>
+
     <!-- App Logic (Gradio client & marked dimuat dinamis dari CDN oleh app.js) -->
-    <script type="module" src="app.js"></script>
+    <script type="module" src="app.js?v=2"></script>
 </body>
 </html>

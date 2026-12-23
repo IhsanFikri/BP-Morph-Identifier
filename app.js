@@ -198,8 +198,49 @@ document.addEventListener('DOMContentLoaded', () => {
     initExtraAngles();       // Upload multi-angle (belly/head/ekstra)
     initParentSelectors();   // Chip selector Sire & Dam
     initClutchSection();     // Clutch screening 2–10 hatchlings
+    initQrisPopup();         // Popup support QRIS (VPS & domain)
     connectToHuggingFace();  // Auto-connect ke HF Space
 });
+
+
+// ============================================================
+// QRIS Support Popup (VPS & Domain)
+// ============================================================
+
+const QRIS_SESSION_KEY = 'bp_qris_seen';
+
+function initQrisPopup() {
+    const modal = document.getElementById('qris-modal');
+    const fab = document.getElementById('qris-fab');
+    const closeBtn = document.getElementById('qris-close');
+    if (!modal || !fab) return;
+
+    const open = () => {
+        modal.style.display = 'flex';
+        sessionStorage.setItem(QRIS_SESSION_KEY, '1');
+    };
+    const close = () => {
+        modal.style.display = 'none';
+    };
+
+    fab.addEventListener('click', open);
+    if (closeBtn) closeBtn.addEventListener('click', close);
+
+    // Tutup via klik overlay
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) close();
+    });
+
+    // Tutup via tombol Escape
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal.style.display === 'flex') close();
+    });
+
+    // Muncul otomatis di awal kunjungan (sekali per sesi browser)
+    if (!sessionStorage.getItem(QRIS_SESSION_KEY)) {
+        setTimeout(open, 700);
+    }
+}
 
 
 // ============================================================

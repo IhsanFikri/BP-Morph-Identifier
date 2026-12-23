@@ -2572,3 +2572,125 @@ a:hover {
         grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
     }
 }
+
+/* ============================================================
+   QRIS Support Popup & Floating Button
+   ============================================================ */
+.qris-overlay {
+    z-index: 600;
+}
+
+.qris-card {
+    position: relative;
+    max-width: 420px;
+}
+
+.qris-card .modal-close {
+    position: absolute;
+    top: var(--space-md);
+    right: var(--space-md);
+    z-index: 2;
+}
+
+.qris-body {
+    padding: var(--space-xl) var(--space-lg) var(--space-lg);
+    text-align: center;
+}
+
+.qris-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    margin-bottom: var(--space-sm);
+    letter-spacing: -0.01em;
+}
+
+.qris-text {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.65;
+    margin-bottom: var(--space-lg);
+    max-width: 340px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.qris-image-wrap {
+    background: #ffffff;
+    border-radius: var(--radius-lg);
+    padding: var(--space-sm);
+    display: inline-block;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    max-width: 100%;
+}
+
+.qris-image-wrap img {
+    display: block;
+    width: 100%;
+    max-width: 300px;
+    height: auto;
+    border-radius: var(--radius-sm);
+}
+
+.qris-hint {
+    margin-top: var(--space-md);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+/* Floating QRIS button — kanan bawah */
+.qris-fab {
+    position: fixed;
+    right: var(--space-xl);
+    bottom: var(--space-xl);
+    z-index: 900;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background: var(--gradient-gold);
+    color: #1a1200;
+    font-family: var(--font-primary);
+    font-size: 0.82rem;
+    font-weight: 700;
+    border: none;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+    box-shadow: 0 6px 24px rgba(212, 168, 75, 0.35);
+    transition: all var(--transition-base);
+    -webkit-tap-highlight-color: transparent;
+}
+
+.qris-fab:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 32px rgba(212, 168, 75, 0.5);
+}
+
+.qris-fab:active {
+    transform: translateY(0);
+}
+
+/* Mobile: jadi tombol ikon saja agar tidak makan tempat */
+@media (max-width: 600px) {
+    .qris-fab {
+        right: var(--space-md);
+        bottom: var(--space-md);
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        justify-content: center;
+    }
+
+    .qris-fab-text {
+        display: none;
+    }
+
+    .qris-body {
+        padding: var(--space-lg) var(--space-md) var(--space-md);
+    }
+
+    .qris-image-wrap img {
+        max-width: 240px;
+    }
+}
